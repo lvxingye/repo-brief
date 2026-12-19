@@ -58,5 +58,12 @@ python3 main.py --config config.toml
   - Variables: `LLM_BASE_URL`, `LLM_MODEL`, `LLM_THINKING`, `MAIL_SMTP_PORT`, `MAIL_SMTP_SECURITY`
   - `GITHUB_TOKEN` 由 GitHub Actions 自动提供。
 
+### 免 SMTP 替代方案：自动回复到 Issue #1（`brief-issue.yml`）
+仓库同时提供 [.github/workflows/brief-issue.yml](.github/workflows/brief-issue.yml)（无需任何 `MAIL_*` Secret）：
+- 每次运行后自动把**带日期的完整 Markdown 正文**回复到 **Issue #1**（若 Issue #1 不存在会自动创建；超过单条评论长度上限时自动分片续发）。
+- 同时把当日 `.md` 和 `.html` 源文件上传到滚动 Release `brief-attachments`（附直链下载）和 Actions Artifact，方便直接下载源文件。
+- 只需在 GitHub 上 **Watch** 本仓库，即可通过 GitHub 官方 Issue 通知自动把简报邮件推到你的绑定邮箱。
+- 若只希望保留一种定时任务，可在 GitHub 仓库 **Actions** 页面将另一个 workflow（`repo-brief` 或 `repo-brief-issue`）设为 Disable。
+
 ## 贡献指南
 详见代码根目录 [agents.md](agents.md)。

@@ -42,6 +42,7 @@ Every `.py` file in this repository MUST start (immediately after an optional `#
     ├── llm.py                    # Single-turn OpenAI-compatible client (thinking + built-in search)
     ├── search.py                 # 1–2 round DeepSeek Search API enrichment
     ├── mailer.py                 # Pure-Python Markdown->HTML converter & SMTP/IMAP sender
+    ├── publish_issue.py          # GitHub Issue #1 comment & Release .md/.html asset publisher
     └── cli.py                    # Pipeline orchestration & CLI flags
 ```
 
@@ -85,3 +86,4 @@ python3 main.py --config config.toml --no-search --dry-run
 ## GitHub Actions Notes
 - `.github/workflows/brief.yml` uses `actions/checkout@v6` (SHA-256 compatible) and passes `--no-email` by default, delegating delivery to `dawidd6/action-send-mail@v24` while reading `email_subject`, `brief.md`, and `brief.html` from `<cache_dir>/latest/`.
 - The built-in Python mailer remains intact for local runs and when `workflow_dispatch` input `use_builtin_mailer` is set to `true`.
+- `.github/workflows/brief-issue.yml` provides an SMTP-free alternative that runs `repo_brief.publish_issue` to post dated brief comments (with chunk splitting below GitHub's 65k limit) to Issue #1 and attach `.md`/`.html` source files via the rolling `brief-attachments` GitHub Release plus Actions Artifact.
