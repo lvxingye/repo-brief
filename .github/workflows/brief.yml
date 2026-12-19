@@ -1,0 +1,79 @@
+name: repo-brief
+
+on:
+  schedule:
+    # Daily at 00:00 UTC (08:00 Asia/Shanghai)
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: "Override lookback days"
+        required: false
+        default: ""
+      dry_run:
+        description: "Skip sending email"
+        required: false
+        type: boolean
+        default: false
+      no_search:
+        description: "Disable search enrichment"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run repo-brief
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || secrets.LLM_BASE_URL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_THINKING: ${{ vars.LLM_THINKING || 'medium' }}
+          DS_API_KEY: ${{ secrets.DS_API_KEY }}
+          MAIL_PASS: ${{ secrets.MAIL_PASS }}
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_SMTP_HOST: ${{ secrets.MAIL_SMTP_HOST }}
+          MAIL_SMTP_PORT: ${{ vars.MAIL_SMTP_PORT }}
+          MAIL_SMTP_SECURITY: ${{ vars.MAIL_SMTP_SECURITY }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: |
+          ARGS=("--config" "config.toml")
+          if [ ! -f "config.toml" ]; then
+            echo "config.toml not found; falling back to config.example.toml"
+            ARGS=("--config" "config.example.toml")
+          fi
+          if [ -n "${{ inputs.lookback_days }}" ]; then
+            ARGS+=("--lookback-days" "${{ inputs.lookback_days }}")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS+=("--dry-run")
+          fi
+          if [ "${{ inputs.no_search }}" = "true" ]; then
+            ARGS+=("--no-search")
+          fi
+          python3 main.py "${ARGS[@]}"
+
+      - name: Upload cached brief artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-brief-artifacts-${{ github.run_id }}
+          path: .cache/repo-brief/latest/
+          retention-days: 14
+          if-no-files-found: ignore

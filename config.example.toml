@@ -1,0 +1,134 @@
+# Sample TOML configuration for repo-brief.
+# Copy to config.toml and customize. Keep secrets in environment variables (NOT here!).
+
+[general]
+title = "Linux Kernel & Upstream Repo Review Brief"
+lookback_days = 1
+cache_dir = ".cache/repo-brief"
+language = "zh-CN"
+max_workers = 4
+http_timeout = 30
+
+# --- Linux Kernel Mailing Lists (lore.kernel.org public-inbox Atom API) ---
+[lore]
+base_url = "https://lore.kernel.org"
+
+# Example: specific subsystem mailing list with query filter
+[[lore.lists]]
+name = "rust-for-linux"
+query = ""
+exclude_replies = false
+max_entries = 30
+max_content_chars = 1000
+note = "Rust for Linux patches and RFCs"
+
+# Example: targeted slice from netdev
+[[lore.lists]]
+name = "netdev"
+query = "s:bpf OR s:xdp OR s:io_uring"
+exclude_replies = true
+max_entries = 25
+max_content_chars = 900
+note = "Focus on BPF, XDP, and io_uring networking patches"
+
+# Example: querying across all lore archives (uncomment if desired)
+# [[lore.lists]]
+# name = "all"
+# query = "s:PATCH AND (s:sched OR s:mm)"
+# exclude_replies = true
+# max_entries = 25
+# max_content_chars = 800
+# note = "Scheduler & memory management patches across lore"
+
+# --- GitHub Repositories (REST API; uses GITHUB_TOKEN with 401/403 fallback) ---
+[github]
+api_base = "https://api.github.com"
+
+[[github.repos]]
+repo = "torvalds/linux"
+fetch_commits = true
+max_commits = 20
+fetch_prs = false
+max_prs = 5
+max_body_chars = 800
+note = "Mainline Linux kernel commits"
+
+[[github.repos]]
+repo = "git/git"
+fetch_commits = true
+max_commits = 15
+fetch_prs = true
+max_prs = 10
+pr_state = "all"
+max_body_chars = 700
+note = "Upstream Git repository"
+
+# --- Non-GitHub Git Repositories (shallow bare git clone) ---
+[git]
+# Recommended depth range: 10-30 for balanced history vs. network/disk usage.
+default_depth = 20
+clone_timeout = 60
+
+[[git.repos]]
+name = "util-linux"
+url = "https://git.kernel.org/pub/scm/utils/util-linux/util-linux.git"
+depth = 15
+note = "Linux system utilities from kernel.org"
+
+# --- LLM Settings (OpenAI-compatible single-turn API) ---
+# Set LLM_BASE_URL, LLM_API_KEY, LLM_THINKING (default: medium) via environment variables.
+[llm]
+model = "deepseek-flash"
+base_url = "https://api.deepseek.com"
+thinking = "medium"
+timeout = 300
+# max_tokens = 8192
+# extra_body = {}
+
+# --- Search Enrichment (runs AFTER fetch completes, 1-2 rounds max) ---
+# DS_API_KEY is optional; if LLM_BASE_URL is DeepSeek, DS_API_KEY automatically inherits LLM_API_KEY.
+[search]
+enable_ds_search = true
+enable_builtin_search = true
+max_rounds = 2
+max_queries_per_round = 4
+results_per_query = 5
+ds_search_url = "https://api.deepseek.com/v1/tools/search"
+builtin_tool_type = "auto"
+# extra_queries = ["Linux kernel weekly news LWN"]
+# planner_model = ""
+# builtin_extra_body = {}
+
+# --- Prompt Customization ---
+# System prompt defines strict grounding boundaries and structure.
+# user_custom is appended directly after the system prompt.
+[prompt]
+task_lead_in = ""
+user_custom = """
+请重点突出底层实现机制、API/ABI 变更、性能影响以及潜在回归风险。
+每个关键条目尽量保留对应的 commit SHA、PR 编号或邮件列表链接，行文简洁专业。
+"""
+# user_custom_file = "prompts/custom.md"
+# system_override = ""
+
+# --- Email Delivery (SMTP; password read ONLY from env var named by password_env) ---
+# If smtp_host is empty, repo-brief falls back to direct MX port 25 delivery.
+# If from_addr and username are both empty, sender falls back to brief@<hostname>.
+[mail]
+enabled = true
+smtp_host = "smtp.example.com"
+smtp_port = 465
+smtp_security = "ssl" # "ssl" | "starttls" | "none"
+username = "you@example.com"
+password_env = "MAIL_PASS"
+from_addr = "" # defaults to username, then brief@<hostname> when empty
+from_name = "Repo Brief"
+to_addrs = ["you@example.com"]
+subject_prefix = "[Repo Brief]"
+timeout = 30
+
+[mail.imap]
+enabled = false
+host = "imap.example.com"
+port = 993
+sent_folder = "Sent"
