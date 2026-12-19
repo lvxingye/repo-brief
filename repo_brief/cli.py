@@ -223,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         "search_enabled": search_bundle.enabled,
         "search_rounds": search_bundle.rounds_executed,
         "search_items": len(search_bundle.items),
+        "email_subject": email_subject,
         "email_sent": False,
     }
 

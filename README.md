@@ -35,10 +35,12 @@ python3 main.py --config config.toml
 ```
 
 ## GitHub Actions 部署
-仓库内置 [.github/workflows/brief.yml](.github/workflows/brief.yml)，支持 `schedule` 定时与 `workflow_dispatch` 手动触发。在仓库 Settings -> Secrets and variables -> Actions 中配置：
-- Secrets: `LLM_API_KEY`, `MAIL_PASS`, `MAIL_USERNAME`, `MAIL_SMTP_HOST`, `MAIL_TO`（以及可选 `DS_API_KEY`）
-- Variables: `LLM_BASE_URL`, `LLM_MODEL`, `LLM_THINKING`, `MAIL_SMTP_PORT`, `MAIL_SMTP_SECURITY`
-- `GITHUB_TOKEN` 由 GitHub Actions 自动提供。
+仓库内置 [.github/workflows/brief.yml](.github/workflows/brief.yml)，支持 `schedule` 定时与 `workflow_dispatch` 手动触发：
+- **默认发信方式**：工作流内默认给 `main.py` 传 `--no-email`，生成并缓存 `brief.md` / `brief.html` / `meta.json` 后交由 `dawidd6/action-send-mail@v24` 发信（同时完整保留内置 Python SMTP / 直连 MX 发信能力，手动触发时勾选 `use_builtin_mailer` 即可切回）。
+- 在仓库 **Settings -> Secrets and variables -> Actions** 中配置（Repository 级）：
+  - Secrets: `LLM_API_KEY`, `MAIL_PASS`, `MAIL_USERNAME`, `MAIL_SMTP_HOST`, `MAIL_TO`（以及可选 `MAIL_FROM`, `DS_API_KEY`；因 `action-send-mail` 的 `from` 为必填项，未设 `MAIL_FROM` 时自动回退 `MAIL_USERNAME`）
+  - Variables: `LLM_BASE_URL`, `LLM_MODEL`, `LLM_THINKING`, `MAIL_SMTP_PORT`, `MAIL_SMTP_SECURITY`
+  - `GITHUB_TOKEN` 由 GitHub Actions 自动提供。
 
 ## 许可与贡献
 详见代码根目录 [agents.md](agents.md)。所有 Python 源文件顶部均包含作者协作声明与 SQLite 祝福语。

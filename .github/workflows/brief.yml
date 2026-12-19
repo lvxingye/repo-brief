@@ -20,6 +20,11 @@ on:
         required: false
         type: boolean
         default: false
+      use_builtin_mailer:
+        description: "Use repo-brief built-in Python mailer instead of action-send-mail"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +44,7 @@ jobs:
           python-version: "3.12"
 
       - name: Run repo-brief
+        id: brief
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL || secrets.LLM_BASE_URL }}
@@ -48,32 +54,120 @@ jobs:
           DS_API_KEY: ${{ secrets.DS_API_KEY }}
           MAIL_PASS: ${{ secrets.MAIL_PASS }}
           MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
           MAIL_SMTP_HOST: ${{ secrets.MAIL_SMTP_HOST }}
           MAIL_SMTP_PORT: ${{ vars.MAIL_SMTP_PORT }}
           MAIL_SMTP_SECURITY: ${{ vars.MAIL_SMTP_SECURITY }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          USE_BUILTIN_MAILER: ${{ inputs.use_builtin_mailer || false }}
         run: |
-          ARGS=("--config" "config.toml")
-          if [ ! -f "config.toml" ]; then
+          CFG_PATH="config.toml"
+          if [ ! -f "$CFG_PATH" ]; then
             echo "config.toml not found; falling back to config.example.toml"
-            ARGS=("--config" "config.example.toml")
+            CFG_PATH="config.example.toml"
           fi
+          ARGS=("--config" "$CFG_PATH")
           if [ -n "${{ inputs.lookback_days }}" ]; then
             ARGS+=("--lookback-days" "${{ inputs.lookback_days }}")
           fi
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            ARGS+=("--dry-run")
+          if [ "$DRY_RUN" = "true" ] || [ "$USE_BUILTIN_MAILER" != "true" ]; then
+            # Workflow delegates email sending to dawidd6/action-send-mail by default.
+            ARGS+=("--no-email")
           fi
           if [ "${{ inputs.no_search }}" = "true" ]; then
             ARGS+=("--no-search")
           fi
           python3 main.py "${ARGS[@]}"
 
+          CFG_PATH="$CFG_PATH" python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from repo_brief.config import load_config
+
+          cfg_path = os.environ["CFG_PATH"]
+          cfg = load_config(cfg_path)
+          latest_dir = cfg.resolve_cache_dir() / "latest"
+          meta_path = latest_dir / "meta.json"
+          brief_md = latest_dir / "brief.md"
+          brief_html = latest_dir / "brief.html"
+
+          subject = "[Repo Brief] Daily Digest"
+          if meta_path.is_file():
+              meta = json.loads(meta_path.read_text(encoding="utf-8"))
+              raw_subject = str(meta.get("email_subject", "")).strip()
+              if raw_subject:
+                  subject = " ".join(raw_subject.splitlines()).strip()
+
+          port = str(cfg.mail.smtp_port or 465)
+          security = (cfg.mail.smtp_security or "ssl").lower()
+          secure = "true" if security == "ssl" else "false"
+          require_tls = "true" if security == "starttls" else "false"
+
+          dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
+          use_builtin = os.environ.get("USE_BUILTIN_MAILER", "false").lower() == "true"
+          has_host = bool(os.environ.get("MAIL_SMTP_HOST", "").strip())
+          has_to = bool(os.environ.get("MAIL_TO", "").strip())
+          has_from = bool(os.environ.get("MAIL_FROM", "").strip() or os.environ.get("MAIL_USERNAME", "").strip())
+
+          send_via_action = (
+              not dry_run
+              and not use_builtin
+              and brief_md.is_file()
+              and brief_html.is_file()
+              and has_host
+              and has_to
+              and has_from
+          )
+          if not send_via_action:
+              reasons = []
+              if dry_run:
+                  reasons.append("dry_run=true")
+              if use_builtin:
+                  reasons.append("use_builtin_mailer=true")
+              if not brief_md.is_file() or not brief_html.is_file():
+                  reasons.append("brief files missing")
+              if not has_host:
+                  reasons.append("MAIL_SMTP_HOST unset")
+              if not has_to:
+                  reasons.append("MAIL_TO unset")
+              if not has_from:
+                  reasons.append("MAIL_FROM/MAIL_USERNAME unset")
+              print(f"Skipping action-send-mail: {', '.join(reasons)}")
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as fh:
+                  fh.write(f"latest_dir={latest_dir}\n")
+                  fh.write(f"subject={subject}\n")
+                  fh.write(f"server_port={port}\n")
+                  fh.write(f"secure={secure}\n")
+                  fh.write(f"require_tls={require_tls}\n")
+                  fh.write(f"send_via_action={'true' if send_via_action else 'false'}\n")
+          PY
+
+      - name: Send brief email via action-send-mail
+        if: ${{ steps.brief.outputs.send_via_action == 'true' }}
+        uses: dawidd6/action-send-mail@v24
+        with:
+          server_address: ${{ secrets.MAIL_SMTP_HOST }}
+          server_port: ${{ steps.brief.outputs.server_port }}
+          secure: ${{ steps.brief.outputs.secure }}
+          require_tls: ${{ steps.brief.outputs.require_tls }}
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASS }}
+          subject: ${{ steps.brief.outputs.subject }}
+          to: ${{ secrets.MAIL_TO }}
+          from: ${{ secrets.MAIL_FROM || secrets.MAIL_USERNAME }}
+          body: file://${{ steps.brief.outputs.latest_dir }}/brief.md
+          html_body: file://${{ steps.brief.outputs.latest_dir }}/brief.html
+
       - name: Upload cached brief artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: repo-brief-artifacts-${{ github.run_id }}
-          path: .cache/repo-brief/latest/
+          path: ${{ steps.brief.outputs.latest_dir || '.cache/repo-brief/latest' }}
           retention-days: 14
           if-no-files-found: ignore

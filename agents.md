@@ -81,3 +81,7 @@ python3 main.py --config config.toml --from-cache .cache/repo-brief/latest/fetch
 # Disable search explicitly
 python3 main.py --config config.toml --no-search --dry-run
 ```
+
+## GitHub Actions Notes
+- `.github/workflows/brief.yml` uses `actions/checkout@v6` (SHA-256 compatible) and passes `--no-email` by default, delegating delivery to `dawidd6/action-send-mail@v24` while reading `email_subject`, `brief.md`, and `brief.html` from `<cache_dir>/latest/`.
+- The built-in Python mailer remains intact for local runs and when `workflow_dispatch` input `use_builtin_mailer` is set to `true`.
