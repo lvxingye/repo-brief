@@ -2,7 +2,7 @@
 # Copy to config.toml and customize. Keep secrets in environment variables (NOT here!).
 
 [general]
-title = "Linux Kernel & Upstream Repo Review Brief"
+title = "Linux Kernel Drivers & Sunshine Review Brief"
 lookback_days = 1
 cache_dir = ".cache/repo-brief"
 language = "zh-CN"
@@ -10,35 +10,99 @@ max_workers = 4
 http_timeout = 30
 
 # --- Linux Kernel Mailing Lists (lore.kernel.org public-inbox Atom API) ---
+# Focused on Linux kernel drivers across all lists plus major driver subsystems.
 [lore]
 base_url = "https://lore.kernel.org"
 
-# Example: specific subsystem mailing list with query filter
+# Catch-all driver patches across all archived mailing lists.
+[[lore.lists]]
+name = "all"
+query = "dfn:drivers/*"
+exclude_replies = true
+max_entries = 40
+max_content_chars = 800
+note = "All Linux kernel patches touching drivers/ across lore archives"
+
+# Major kernel driver subsystem mailing lists.
+[[lore.lists]]
+name = "dri-devel"
+query = ""
+exclude_replies = true
+max_entries = 25
+max_content_chars = 800
+note = "DRM / GPU and display drivers"
+
+[[lore.lists]]
+name = "linux-pci"
+query = ""
+exclude_replies = true
+max_entries = 20
+max_content_chars = 800
+note = "PCI subsystem and PCIe drivers"
+
+[[lore.lists]]
+name = "linux-usb"
+query = ""
+exclude_replies = true
+max_entries = 20
+max_content_chars = 800
+note = "USB core, host, gadget, and device drivers"
+
+[[lore.lists]]
+name = "linux-input"
+query = ""
+exclude_replies = true
+max_entries = 15
+max_content_chars = 800
+note = "Input drivers (HID, keyboard, mouse, touch, gamepad)"
+
+[[lore.lists]]
+name = "linux-media"
+query = ""
+exclude_replies = true
+max_entries = 20
+max_content_chars = 800
+note = "Media infrastructure (V4L2, capture, codec drivers)"
+
+[[lore.lists]]
+name = "linux-block"
+query = ""
+exclude_replies = true
+max_entries = 20
+max_content_chars = 800
+note = "Block layer and storage drivers"
+
+[[lore.lists]]
+name = "linux-nvme"
+query = ""
+exclude_replies = true
+max_entries = 15
+max_content_chars = 800
+note = "NVMe drivers and protocol updates"
+
+[[lore.lists]]
+name = "linux-staging"
+query = ""
+exclude_replies = true
+max_entries = 15
+max_content_chars = 700
+note = "Staging drivers tree"
+
+[[lore.lists]]
+name = "netdev"
+query = "dfn:drivers/net/*"
+exclude_replies = true
+max_entries = 25
+max_content_chars = 800
+note = "Network device drivers"
+
 [[lore.lists]]
 name = "rust-for-linux"
 query = ""
 exclude_replies = false
-max_entries = 30
-max_content_chars = 1000
-note = "Rust for Linux patches and RFCs"
-
-# Example: targeted slice from netdev
-[[lore.lists]]
-name = "netdev"
-query = "s:bpf OR s:xdp OR s:io_uring"
-exclude_replies = true
-max_entries = 25
+max_entries = 20
 max_content_chars = 900
-note = "Focus on BPF, XDP, and io_uring networking patches"
-
-# Example: querying across all lore archives (uncomment if desired)
-# [[lore.lists]]
-# name = "all"
-# query = "s:PATCH AND (s:sched OR s:mm)"
-# exclude_replies = true
-# max_entries = 25
-# max_content_chars = 800
-# note = "Scheduler & memory management patches across lore"
+note = "Rust driver abstractions and GPU/driver bindings"
 
 # --- GitHub Repositories (REST API; uses GITHUB_TOKEN with 401/403 fallback) ---
 [github]
@@ -47,21 +111,21 @@ api_base = "https://api.github.com"
 [[github.repos]]
 repo = "torvalds/linux"
 fetch_commits = true
-max_commits = 20
+max_commits = 25
 fetch_prs = false
 max_prs = 5
 max_body_chars = 800
-note = "Mainline Linux kernel commits"
+note = "Mainline Linux kernel repository"
 
 [[github.repos]]
-repo = "git/git"
+repo = "SunshineStream/Sunshine"
 fetch_commits = true
 max_commits = 15
 fetch_prs = true
-max_prs = 10
+max_prs = 15
 pr_state = "all"
-max_body_chars = 700
-note = "Upstream Git repository"
+max_body_chars = 800
+note = "Sunshine self-hosted game stream host (formerly LizardByte/Sunshine)"
 
 # --- Non-GitHub Git Repositories (shallow bare git clone) ---
 [git]
@@ -70,10 +134,10 @@ default_depth = 20
 clone_timeout = 60
 
 [[git.repos]]
-name = "util-linux"
-url = "https://git.kernel.org/pub/scm/utils/util-linux/util-linux.git"
-depth = 15
-note = "Linux system utilities from kernel.org"
+name = "driver-core"
+url = "https://git.kernel.org/pub/scm/linux/kernel/git/driver-core/driver-core.git"
+depth = 20
+note = "Linux driver-core upstream tree on kernel.org"
 
 # --- LLM Settings (OpenAI-compatible single-turn API) ---
 # Set LLM_BASE_URL, LLM_API_KEY, LLM_THINKING (default: medium) via environment variables.
@@ -105,15 +169,16 @@ builtin_tool_type = "auto"
 [prompt]
 task_lead_in = ""
 user_custom = """
-请重点突出底层实现机制、API/ABI 变更、性能影响以及潜在回归风险。
+请重点突出 Linux 内核驱动子系统与 Sunshine 的底层实现机制、API/ABI 变更、硬件兼容性、性能影响以及潜在回归风险。
 每个关键条目尽量保留对应的 commit SHA、PR 编号或邮件列表链接，行文简洁专业。
 """
 # user_custom_file = "prompts/custom.md"
 # system_override = ""
 
 # --- Email Delivery (SMTP; password read ONLY from env var named by password_env) ---
-# If smtp_host is empty, repo-brief falls back to direct MX port 25 delivery.
-# If from_addr and username are both empty, sender falls back to brief@<hostname>.
+# In GitHub Actions, workflow uses dawidd6/action-send-mail@v24 by default.
+# For local built-in mailer: if smtp_host is empty, falls back to direct MX port 25;
+# if from_addr and username are both empty, sender falls back to brief@<hostname>.
 [mail]
 enabled = true
 smtp_host = "smtp.example.com"
