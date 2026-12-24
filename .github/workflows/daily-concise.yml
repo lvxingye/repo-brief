@@ -27,7 +27,7 @@ permissions:
   issues: write
 
 env:
-  ISSUE_NUMBER: "2"
+  ISSUE_NUMBER: "3"
   ISSUE_TITLE: "Repo Brief · 每日精简汇报"
   MODE: concise
   MODE_LABEL: 每日精简
@@ -96,7 +96,7 @@ jobs:
             --notify-file "$RUNNER_TEMP/serverchan.md"
 
       - name: Notify via Server酱
-        if: ${{ steps.publish.outputs.notify_file != '' && (github.event_name == 'schedule' || inputs.notify) }}
+        if: ${{!cancelled() && steps.publish.outputs.notify_file != '' && (github.event_name == 'schedule' || inputs.notify) }}
         env:
           SERVERCHAN_SENDKEY: ${{ secrets.SERVERCHAN_SENDKEY }}
           NOTIFY_TITLE: ${{ steps.publish.outputs.notify_title }}
