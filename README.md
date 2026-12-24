@@ -2,6 +2,11 @@
 
 一个**零第三方依赖**（纯 Python 3.11+ 标准库）的 Linux 内核邮件列表与多源仓库动态 review brief 工具，专为 GitHub Actions 定时/手动触发与开源部署设计。
 
+## 能获取的信息
+- 内核邮件列表（支持不同兴趣方向）
+- git 仓库的comments review
+- github 仓库release review
+
 ## 特性
 - **内核邮件列表抓取**：通过 `lore.kernel.org` public-inbox Atom REST API 拉取全部（`all`）或指定子系统邮件列表，支持 Xapian 查询（如 `dfn:drivers/*`）、时间窗与去回复过滤。
 - **GitHub 仓库抓取**：通过 GitHub REST API 拉取仓库简介、**Releases**、commit 与 PR；每个仓库可通过 `interest = ["releases", "commits", "prs"]` 自由组合关注项（固定优先拉取并展示 Release）。自动使用 `GITHUB_TOKEN` / `GH_TOKEN`，遇到 `401`/`403` 自动回退为无鉴权请求。
