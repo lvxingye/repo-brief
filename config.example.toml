@@ -2,15 +2,18 @@
 # Copy to config.toml and customize. Keep secrets in environment variables (NOT here!).
 
 [general]
-title = "Linux Kernel Drivers & Sunshine Review Brief"
-lookback_days = 1
-cache_dir = ".cache/repo-brief"
-language = "zh-CN"
-max_workers = 4
-http_timeout = 30
-# Summary mode: "detailed" (full review) or "concise" (just list what changed, no explanations).
-# Can be overridden per run with: python3 main.py --mode concise
+title = "Linux Kernel Drivers & Sunshine Review Brief" # 简报主标题
+lookback_days = 1 # 默认回看天数（CLI --lookback-days 可覆盖）
+cache_dir = ".cache/repo-brief" # 本地缓存根目录
+language = "zh-CN" # 输出语言
+max_workers = 4 # 并发抓取线程数
+http_timeout = 30 # HTTP 请求超时（秒）
+# 总结模式："detailed"（详细评审）或 "concise"（精简：只列变更，不解释）
 mode = "detailed"
+
+# --- Release Review ---
+[release]
+review = false # 是否对近期新发 Release 做单独 LLM Review（仅读取 Release 说明；未配置 LLM 时自动跳过）
 
 # --- Linux Kernel Mailing Lists (lore.kernel.org public-inbox Atom API) ---
 # Focused on Linux kernel drivers across all lists plus major driver subsystems.
@@ -112,23 +115,24 @@ note = "Rust driver abstractions and GPU/driver bindings"
 api_base = "https://api.github.com"
 
 [[github.repos]]
-repo = "torvalds/linux"
-fetch_commits = true
-max_commits = 25
-fetch_prs = false
-max_prs = 5
-max_body_chars = 800
-note = "Mainline Linux kernel repository"
+repo = "torvalds/linux" # GitHub 仓库 owner/name
+interest = ["releases", "commits"] # 关注项（按顺序）：releases / commits / prs
+max_releases = 5 # 最多拉取近期 Release 数量
+max_commits = 25 # 最多拉取 Commit 数量
+max_prs = 5 # 最多拉取 PR 数量
+max_body_chars = 800 # Commit/PR 正文截断长度
+note = "Mainline Linux kernel repository" # 仓库备注
 
 [[github.repos]]
-repo = "SunshineStream/Sunshine"
-fetch_commits = true
-max_commits = 15
-fetch_prs = true
-max_prs = 15
-pr_state = "all"
-max_body_chars = 800
-note = "Sunshine self-hosted game stream host (formerly LizardByte/Sunshine)"
+repo = "SunshineStream/Sunshine" # GitHub 仓库 owner/name
+interest = ["releases", "commits", "prs"] # 关注项（按顺序）：releases / commits / prs
+max_releases = 5 # 最多拉取近期 Release 数量
+max_commits = 15 # 最多拉取 Commit 数量
+fetch_prs = true # 是否拉取 PR（与 interest 中的 prs 配合）
+max_prs = 15 # 最多拉取 PR 数量
+pr_state = "all" # PR 状态：open / closed / all
+max_body_chars = 800 # Commit/PR 正文截断长度
+note = "Sunshine self-hosted game stream host (formerly LizardByte/Sunshine)" # 仓库备注
 
 # --- Non-GitHub Git Repositories (shallow bare git clone) ---
 [git]

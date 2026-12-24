@@ -101,6 +101,19 @@ def format_fetch_bundle_markdown(bundle: FetchBundle) -> str:
                 continue
 
             lines.append("")
+            lines.append(f"#### Releases ({len(gr.releases)})")
+            if not gr.releases:
+                lines.append("_No releases in the lookback window._")
+            for rel in gr.releases:
+                pre_tag = " [prerelease]" if rel.prerelease else ""
+                lines.append(f"- **{rel.tag_name}**{pre_tag} ({rel.name}) — {rel.published_at}")
+                if rel.url:
+                    lines.append(f"  - URL: {rel.url}")
+                if rel.body:
+                    snippet = rel.body.replace("\n", "\n  > ")
+                    lines.append(f"  > {snippet}")
+
+            lines.append("")
             lines.append(f"#### Commits ({len(gr.commits)})")
             if not gr.commits:
                 lines.append("_No commits in the lookback window._")

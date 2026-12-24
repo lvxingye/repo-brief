@@ -173,3 +173,52 @@ def build_user_message(
         )
 
     return "\n".join(parts).strip() + "\n"
+
+
+def format_releases_header_markdown(fetch_bundle: FetchBundle) -> str:
+    """Render a compact list of repos with recent releases for the top of the brief."""
+    items: list[str] = []
+    for gr in fetch_bundle.github_results:
+        for rel in gr.releases:
+            pre = " `[prerelease]`" if rel.prerelease else ""
+            label = rel.name if rel.name and rel.name != rel.tag_name else rel.tag_name
+            link = f"[{label}]({rel.url})" if rel.url else label
+            items.append(f"- **{gr.repo}** `{rel.tag_name}`{pre} — {link} ({rel.published_at})")
+
+    lines = ["### 🏷️ 近期发布（Releases）"]
+    if items:
+        lines.extend(items)
+    else:
+        lines.append("_本次回看窗口内暂无新 Release。_")
+    return "\n".join(lines)
+
+
+def build_release_review_prompts(cfg: Config, fetch_bundle: FetchBundle) -> tuple[str, str] | None:
+    """Build (system_prompt, user_prompt) using ONLY GitHub release notes for release review."""
+    sections: list[str] = []
+    for gr in fetch_bundle.github_results:
+        if not gr.releases:
+            continue
+        sections.append(f"## {gr.repo}")
+        for rel in gr.releases:
+            pre = " [prerelease]" if rel.prerelease else ""
+            sections.append(f"### {rel.tag_name}{pre} — {rel.name} ({rel.published_at})")
+            if rel.url:
+                sections.append(f"URL: {rel.url}")
+            sections.append(rel.body or "_No release notes provided._")
+            sections.append("")
+
+    if not sections:
+        return None
+
+    sys_prompt = (
+        "You are a senior systems engineer reviewing new software releases. "
+        "Base your review STRICTLY on the provided release notes only; do not mention commits, PRs, "
+        "or external sources. Summarize breaking changes, key features, security/bug fixes, "
+        "and upgrade notes concisely in Markdown."
+    )
+    user_prompt = (
+        f"Please review the following recent GitHub releases in `{cfg.general.language}`:\n\n"
+        + "\n".join(sections).strip()
+    )
+    return sys_prompt, user_prompt

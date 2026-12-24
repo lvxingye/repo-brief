@@ -23,7 +23,7 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 env:
@@ -93,6 +93,7 @@ jobs:
             --latest-dir "$LATEST_DIR" \
             --run-url "$RUN_URL" \
             --artifact-url "$ARTIFACT_URL" \
+            --skip-release \
             --notify-file "$RUNNER_TEMP/serverchan.md"
 
       - name: Notify via Server酱

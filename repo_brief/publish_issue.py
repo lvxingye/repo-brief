@@ -356,6 +356,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Write a Server酱 Markdown body (issue link + .md link + full brief) to this path.",
     )
     parser.add_argument("--notify-max-bytes", type=int, default=30000, help="Max UTF-8 bytes for notify body.")
+    parser.add_argument(
+        "--skip-release",
+        action="store_true",
+        help="Do not create or upload assets to a GitHub Release (use Actions Artifact instead).",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Render comment locally without calling GitHub API.")
     return parser
 
@@ -448,21 +453,22 @@ def main(argv: list[str] | None = None) -> int:
         if not token:
             raise ValueError("GITHUB_TOKEN (or GH_TOKEN) is required to publish Issue comments and assets")
 
-        files: list[tuple[str, Path, str]] = [
-            (md_asset_name, brief_md_path, "text/markdown; charset=utf-8"),
-            (html_asset_name, brief_html_path, "text/html; charset=utf-8"),
-        ]
-        target_sha = os.environ.get("GITHUB_SHA", "").strip()
-        uploaded_urls, warnings = ensure_release_and_upload_assets(
-            args.repo,
-            token,
-            tag=args.release_tag,
-            target_commitish=target_sha,
-            files=files,
-            api_base=args.api_base,
-        )
-        for warn in warnings:
-            print(f"[publish_issue] WARNING: {warn}", flush=True)
+        if not args.skip_release:
+            files: list[tuple[str, Path, str]] = [
+                (md_asset_name, brief_md_path, "text/markdown; charset=utf-8"),
+                (html_asset_name, brief_html_path, "text/html; charset=utf-8"),
+            ]
+            target_sha = os.environ.get("GITHUB_SHA", "").strip()
+            uploaded_urls, warnings = ensure_release_and_upload_assets(
+                args.repo,
+                token,
+                tag=args.release_tag,
+                target_commitish=target_sha,
+                files=files,
+                api_base=args.api_base,
+            )
+            for warn in warnings:
+                print(f"[publish_issue] WARNING: {warn}", flush=True)
 
     header = build_comment_header(
         title=title,

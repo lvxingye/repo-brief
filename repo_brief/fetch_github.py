@@ -15,7 +15,7 @@ from typing import Any
 
 from .config import GitHubRepoConfig
 from .http_utils import HTTPErrorInfo, http_request
-from .models import GitHubCommit, GitHubPR, GitHubRepoResult
+from .models import GitHubCommit, GitHubPR, GitHubRelease, GitHubRepoResult
 
 
 def _truncate(text: str | None, limit: int) -> str:
@@ -89,7 +89,12 @@ def fetch_github_repo(
 
     use_auth = bool(token)
     auth_mode = "token" if use_auth else "unauthenticated"
-    result = GitHubRepoResult(repo=cfg.repo, note=cfg.note, auth_mode=auth_mode)
+    result = GitHubRepoResult(
+        repo=cfg.repo,
+        note=cfg.note,
+        interest=list(cfg.interest),
+        auth_mode=auth_mode,
+    )
 
     repo_url = f"{api_base.rstrip('/')}/repos/{cfg.repo}"
     try:
@@ -107,8 +112,44 @@ def fetch_github_repo(
         return result
 
     target_branch = cfg.branch or result.default_branch
+    want_releases = "releases" in cfg.interest
+    want_commits = "commits" in cfg.interest and cfg.fetch_commits
+    want_prs = "prs" in cfg.interest and cfg.fetch_prs
 
-    if cfg.fetch_commits:
+    if want_releases:
+        rel_params = urllib.parse.urlencode({"per_page": str(cfg.max_releases)})
+        rel_url = f"{repo_url}/releases?{rel_params}"
+        try:
+            rel_data, use_auth, warn = _github_get_json(
+                rel_url, token=token, use_auth=use_auth, timeout=timeout
+            )
+            if warn:
+                result.warnings.append(warn)
+                result.auth_mode = "fallback_unauthenticated"
+            if isinstance(rel_data, list):
+                for item in rel_data:
+                    if item.get("draft"):
+                        continue
+                    pub_str = str(item.get("published_at") or item.get("created_at") or "")
+                    pub_dt = _parse_iso_dt(pub_str)
+                    if since_days > 0 and pub_dt is not None and pub_dt < since_dt:
+                        continue
+                    result.releases.append(
+                        GitHubRelease(
+                            tag_name=str(item.get("tag_name", "")).strip(),
+                            name=str(item.get("name") or item.get("tag_name") or "").strip(),
+                            published_at=pub_str,
+                            url=str(item.get("html_url", "")),
+                            prerelease=bool(item.get("prerelease", False)),
+                            body=_truncate(item.get("body"), cfg.max_release_notes_chars),
+                        )
+                    )
+                    if len(result.releases) >= cfg.max_releases:
+                        break
+        except Exception as exc:
+            result.warnings.append(f"Releases fetch failed for '{cfg.repo}': {exc}")
+
+    if want_commits:
         params: dict[str, str] = {"per_page": str(cfg.max_commits)}
         if since_days > 0:
             params["since"] = since_iso
@@ -142,7 +183,7 @@ def fetch_github_repo(
         except Exception as exc:
             result.warnings.append(f"Commits fetch failed for '{cfg.repo}': {exc}")
 
-    if cfg.fetch_prs:
+    if want_prs:
         pr_params = urllib.parse.urlencode(
             {
                 "state": cfg.pr_state,

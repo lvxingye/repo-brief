@@ -66,6 +66,18 @@ class GitHubPR:
 
 
 @dataclass
+class GitHubRelease:
+    """Summary of a published GitHub release."""
+
+    tag_name: str
+    name: str
+    published_at: str
+    url: str
+    prerelease: bool = False
+    body: str = ""
+
+
+@dataclass
 class GitHubRepoResult:
     """Fetch result for one GitHub repository."""
 
@@ -76,6 +88,8 @@ class GitHubRepoResult:
     topics: list[str] = field(default_factory=list)
     html_url: str = ""
     note: str = ""
+    interest: list[str] = field(default_factory=list)
+    releases: list[GitHubRelease] = field(default_factory=list)
     commits: list[GitHubCommit] = field(default_factory=list)
     prs: list[GitHubPR] = field(default_factory=list)
     auth_mode: str = "unauthenticated"
@@ -146,6 +160,8 @@ class FetchBundle:
                 topics=list(gr.get("topics", [])),
                 html_url=gr.get("html_url", ""),
                 note=gr.get("note", ""),
+                interest=list(gr.get("interest", [])),
+                releases=[GitHubRelease(**r) for r in gr.get("releases", [])],
                 commits=[GitHubCommit(**c) for c in gr.get("commits", [])],
                 prs=[GitHubPR(**p) for p in gr.get("prs", [])],
                 auth_mode=gr.get("auth_mode", "unauthenticated"),

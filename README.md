@@ -55,6 +55,19 @@ python3 main.py --config config.toml
 | `MAIL_FROM_NAME` | 内置发信时使用的发件人显示名 | 可选环境变量 | 回退 `[mail].from_name`（默认 `"Repo Brief"`） |
 | `MAIL_TO` | 收件人地址，多个地址用英文逗号 `,` 分隔 | Repository **Secret** | 回退 `[mail].to_addrs` |
 
+## Fork 部署快速配置（环境变量）
+Fork 本仓库后，到你仓库的 **Settings → Secrets and variables → Actions** 配置以下项即可启用每日精简汇报（Issue #2）与每周详细汇报（Issue #1）：
+
+- **Repository secrets**（加密存储）：
+  - `LLM_API_KEY`：大模型 API Key（不填也可跑通，但会跳过 Release Review 与 LLM 总结）
+  - `SERVERCHAN_SENDKEY`：Server酱 SendKey（可选，不填则跳过微信推送）
+  - `DS_API_KEY`：DeepSeek 搜索 Key（可选；`LLM_BASE_URL` 为 `https://api.deepseek.com` 时自动继承 `LLM_API_KEY`）
+- **Repository variables**（非敏感）：
+  - `LLM_BASE_URL`：如 `https://api.deepseek.com`
+  - `LLM_MODEL`：如 `deepseek-flash`
+  - `LLM_THINKING`：默认 `medium`
+- **自动提供**：`GITHUB_TOKEN` 由 GitHub Actions 自动注入（工作流仅需 `contents: read` 与 `issues: write`，不会在本仓库发布 Release）。
+
 ## GitHub Actions 部署
 仓库内置两个工作流（均支持定时与 `workflow_dispatch` 手动触发）：
 
@@ -65,7 +78,7 @@ python3 main.py --config config.toml
 
 每次运行流程：
 1. 生成简报（日志中每 100 token 输出一次进度）。
-2. 把**带日期的完整正文**回复到对应 Issue（不存在会自动创建；超长自动分段），并把当次 `.md` / `.html` 上传到 Release `brief-attachments`（附直链）以及 Actions Artifact。
+2. 把**带日期的完整正文**回复到对应 Issue（不存在会自动创建；超长自动分段），并把 `.md` / `.html` 等缓存打包为 Actions Artifact（不发布 Release）。
 3. 通过 Server酱 推送微信：标题为 `YYYY-MM-DD 仓库更改概要（每日精简/每周详细）`，正文依次为 Issue 评论地址、`.md` 文件地址和本次完整正文（超过约 30KB 时截断）。
 
 在仓库 **Settings -> Secrets and variables -> Actions** 中配置 Repository 级：

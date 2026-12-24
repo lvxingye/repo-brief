@@ -101,6 +101,40 @@ class GitHubRepoConfig:
     since_days: int | None = None
     max_body_chars: int = 800
     note: str = ""
+    # What to watch, in order: "releases", "commits", "prs".
+    interest: list[str] = field(default_factory=lambda: ["releases", "commits", "prs"])
+    max_releases: int = 5
+    max_release_notes_chars: int = 3000
+
+
+_INTEREST_ALIASES = {
+    "release": "releases",
+    "releases": "releases",
+    "commit": "commits",
+    "commits": "commits",
+    "pr": "prs",
+    "prs": "prs",
+    "pull": "prs",
+    "pulls": "prs",
+    "pull_requests": "prs",
+}
+
+
+def normalize_interest(values: list[Any]) -> list[str]:
+    """Normalize interest names and order them as releases -> commits -> prs."""
+    picked: set[str] = set()
+    for raw in values:
+        key = _INTEREST_ALIASES.get(str(raw).strip().lower())
+        if not key:
+            raise ValueError(f"Unknown interest '{raw}' (use releases, commits, prs)")
+        picked.add(key)
+    return [name for name in ("releases", "commits", "prs") if name in picked]
+
+
+@dataclass
+class ReleaseConfig:
+    # When true (and LLM is configured), recent release notes are sent to the LLM for review.
+    review: bool = False
 
 
 @dataclass
@@ -187,6 +221,11 @@ class Config:
     search: SearchConfig = field(default_factory=SearchConfig)
     prompt: PromptConfig = field(default_factory=PromptConfig)
     mail: MailConfig = field(default_factory=MailConfig)
+    release: ReleaseConfig = field(default_factory=ReleaseConfig)
+
+    def llm_configured(self) -> bool:
+        """Return True when the LLM endpoint, API key, and model are all set."""
+        return bool(self.llm.base_url and self.llm.api_key and self.llm.model)
 
     def resolve_cache_dir(self) -> Path:
         """Resolve cache directory relative to the config file when not absolute."""
@@ -233,6 +272,8 @@ class Config:
             "search_max_rounds": self.search.max_rounds,
             "search_ds_key_set": bool(self.search.ds_api_key),
             "search_ds_key_source": self.search.ds_key_source,
+            "release_review": self.release.review,
+            "llm_configured": self.llm_configured(),
             "mail_enabled": self.mail.enabled,
             "mail_smtp_host": self.mail.smtp_host,
             "mail_smtp_port": self.mail.smtp_port,
@@ -332,6 +373,15 @@ def load_config(
             since_days=int(item["since_days"]) if item.get("since_days") is not None else None,
             max_body_chars=max(100, int(item.get("max_body_chars", 800))),
             note=str(item.get("note", "")).strip(),
+            interest=(
+                normalize_interest(list(item["interest"]))
+                if "interest" in item
+                else ["releases"]
+                + (["commits"] if item.get("fetch_commits", True) else [])
+                + (["prs"] if item.get("fetch_prs", True) else [])
+            ),
+            max_releases=max(1, int(item.get("max_releases", 5))),
+            max_release_notes_chars=max(200, int(item.get("max_release_notes_chars", 3000))),
         )
         for item in gh_raw.get("repos", [])
     ]
@@ -461,5 +511,6 @@ def load_config(
         llm=llm,
         search=search_cfg,
         prompt=prompt_cfg,
+        release=ReleaseConfig(review=bool(raw.get("release", {}).get("review", False))),
         mail=mail_cfg,
     )
