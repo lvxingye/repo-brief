@@ -4,7 +4,8 @@
 
 ## 特性
 - **内核邮件列表抓取**：通过 `lore.kernel.org` public-inbox Atom REST API 拉取全部（`all`）或指定子系统邮件列表，支持 Xapian 查询（如 `dfn:drivers/*`）、时间窗与去回复过滤。
-- **GitHub 仓库抓取**：通过 GitHub REST API 拉取仓库简介、commit 与 PR；自动使用 `GITHUB_TOKEN` / `GH_TOKEN`，遇到 `401`/`403` 自动回退为无鉴权请求。
+- **GitHub 仓库抓取**：通过 GitHub REST API 拉取仓库简介、**Releases**、commit 与 PR；每个仓库可通过 `interest = ["releases", "commits", "prs"]` 自由组合关注项（固定优先拉取并展示 Release）。自动使用 `GITHUB_TOKEN` / `GH_TOKEN`，遇到 `401`/`403` 自动回退为无鉴权请求。
+- **Release 汇总与可选 Review**：无论是否开启 Review，正文最前方都会固定列出近期发版的仓库、版本号和 Release 链接；开启 `[release].review = true` 且配置了 LLM 时，会仅基于 Release 说明单独生成 Release Review。
 - **非 GitHub 仓库抓取**：使用浅克隆（`git clone --bare --depth <N>`，默认 `20`，建议 `10–30`）获取近期 commit 记录，先尝试 `--filter=blob:none` 并在不支持时自动回退。
 - **本地缓存**：抓取完成后先落盘至 `.cache/repo-brief/<timestamp>/` 与 `latest/`（`fetched_raw.json`、`input_bundle.md`、`search_results.json`、`brief.md`、`brief.html`、`meta.json`），支持 `--from-cache` 复用。
 - **单轮 LLM 分析 + 思考量控制**：直接通过 `urllib` 调用 OpenAI 兼容接口，不依赖任何 agent 框架，无客户端 toolcall 循环，默认 `LLM_THINKING=medium`、默认模型 `deepseek-flash`。默认流式接收，每 100 个 token 输出一行 `received N tokens in T seconds.`（适配不支持进度条的 CI 日志）。
@@ -73,8 +74,9 @@ Fork 本仓库后，到你仓库的 **Settings → Secrets and variables → Act
 
 | 工作流 | 时间 | 模式 | 回看 | 搜索 | 发布到 |
 | --- | --- | --- | --- | --- | --- |
-| [daily-concise.yml](.github/workflows/daily-concise.yml) | 每天 08:00（UTC+8） | `concise` | 1 天 | 定时运行时关闭 | Issue **#2** |
+| [daily-concise.yml](.github/workflows/daily-concise.yml) | 每天 08:00（UTC+8） | `concise` | 1 天 | 定时运行时关闭 | Issue **#3** |
 | [weekly-detailed.yml](.github/workflows/weekly-detailed.yml) | 每周一 09:00（UTC+8） | `detailed` | 7 天 | 开启 | Issue **#1** |
+| [release-only-sample.yml](.github/workflows/release-only-sample.yml) | 仅手动触发 | `concise`（仅 Release） | 可输入 | 关闭 | Actions Summary & Artifact |
 
 每次运行流程：
 1. 生成简报（日志中每 100 token 输出一次进度）。
