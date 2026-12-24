@@ -8,6 +8,9 @@ cache_dir = ".cache/repo-brief"
 language = "zh-CN"
 max_workers = 4
 http_timeout = 30
+# Summary mode: "detailed" (full review) or "concise" (just list what changed, no explanations).
+# Can be overridden per run with: python3 main.py --mode concise
+mode = "detailed"
 
 # --- Linux Kernel Mailing Lists (lore.kernel.org public-inbox Atom API) ---
 # Focused on Linux kernel drivers across all lists plus major driver subsystems.
@@ -146,6 +149,9 @@ model = "deepseek-flash"
 base_url = "https://api.deepseek.com"
 thinking = "medium"
 timeout = 300
+# Stream the response and print "received N tokens in T seconds." every progress_every tokens.
+stream = true
+progress_every = 100
 # max_tokens = 8192
 # extra_body = {}
 

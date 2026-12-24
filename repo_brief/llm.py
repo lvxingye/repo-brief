@@ -9,7 +9,10 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Callable
 
 from .config import LLMConfig, SearchConfig, is_deepseek_endpoint
 from .http_utils import HTTPErrorInfo, http_request
@@ -17,6 +20,96 @@ from .models import LLMResponse
 
 _DISABLE_THINKING_VALUES = {"none", "off", "disabled", "false", "0"}
 _VALID_EFFORTS = {"low", "medium", "high", "max"}
+
+
+def _default_progress(msg: str) -> None:
+    """Print a progress line immediately (CI logs do not render progress bars)."""
+    print(msg, flush=True)
+
+
+def _stream_chat_completion(
+    endpoint: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    *,
+    timeout: int,
+    progress_every: int = 100,
+    progress: Callable[[str], None] | None = _default_progress,
+) -> dict[str, Any]:
+    """Run a streaming (SSE) chat completion and rebuild a non-stream style response.
+
+    Prints ``received {n} tokens in {t} seconds.`` every ``progress_every`` tokens.
+    Each streamed delta chunk (content or reasoning) is counted as one token.
+    """
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req_headers = dict(headers)
+    req_headers["Accept"] = "text/event-stream"
+    req_headers.setdefault("User-Agent", "repo-brief/0.1")
+    req = urllib.request.Request(endpoint, data=data, headers=req_headers, method="POST")
+
+    content_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    usage: dict[str, Any] = {}
+    model = ""
+    finish_reason = ""
+    tokens = 0
+    next_report = max(1, progress_every)
+    start = time.monotonic()
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                chunk_text = line[5:].strip()
+                if chunk_text == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(chunk_text)
+                except json.JSONDecodeError:
+                    continue
+                model = str(chunk.get("model") or model)
+                if chunk.get("usage"):
+                    usage = dict(chunk["usage"])
+                for choice in chunk.get("choices") or []:
+                    delta = choice.get("delta") or {}
+                    piece = delta.get("content")
+                    reasoning_piece = delta.get("reasoning_content")
+                    if piece:
+                        content_parts.append(str(piece))
+                        tokens += 1
+                    if reasoning_piece:
+                        reasoning_parts.append(str(reasoning_piece))
+                        tokens += 1
+                    if choice.get("finish_reason"):
+                        finish_reason = str(choice["finish_reason"])
+                if progress and tokens >= next_report:
+                    progress(f"received {tokens} tokens in {time.monotonic() - start:.1f} seconds.")
+                    while next_report <= tokens:
+                        next_report += max(1, progress_every)
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")[:500] if exc.fp else ""
+        raise HTTPErrorInfo(status=int(exc.code), url=endpoint, body_preview=body) from None
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Network error for {endpoint}: {exc.reason}") from None
+
+    if progress:
+        progress(f"received {tokens} tokens in {time.monotonic() - start:.1f} seconds. (done)")
+
+    return {
+        "model": model,
+        "usage": usage,
+        "choices": [
+            {
+                "message": {
+                    "content": "".join(content_parts),
+                    "reasoning_content": "".join(reasoning_parts),
+                },
+                "finish_reason": finish_reason,
+            }
+        ],
+    }
 
 
 def resolve_chat_completions_url(base_url: str) -> str:
@@ -75,8 +168,13 @@ def call_chat_completion(
     enable_builtin_search: bool = False,
     search_cfg: SearchConfig | None = None,
     max_tokens_override: int | None = None,
+    stream: bool | None = None,
 ) -> LLMResponse:
-    """Execute a single-turn OpenAI-compatible Chat Completions request via urllib."""
+    """Execute a single-turn OpenAI-compatible Chat Completions request via urllib.
+
+    When streaming is enabled, token progress is printed every ``llm_cfg.progress_every`` tokens.
+    """
+    use_stream = llm_cfg.stream if stream is None else stream
     endpoint = resolve_chat_completions_url(llm_cfg.base_url)
     is_ds = is_deepseek_endpoint(llm_cfg.base_url)
     model = model_override or llm_cfg.model
@@ -89,8 +187,10 @@ def call_chat_completion(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
-        "stream": False,
+        "stream": bool(use_stream),
     }
+    if use_stream:
+        payload["stream_options"] = {"include_usage": True}
 
     max_tokens = max_tokens_override if max_tokens_override is not None else llm_cfg.max_tokens
     if max_tokens is not None:
@@ -98,7 +198,7 @@ def call_chat_completion(
 
     # Apply vendor-specific extra_body fields without overwriting core keys.
     for key, val in llm_cfg.extra_body.items():
-        if key not in {"model", "messages", "stream"}:
+        if key not in {"model", "messages", "stream", "stream_options"}:
             payload[key] = val
 
     _apply_thinking_params(
@@ -127,24 +227,42 @@ def call_chat_completion(
     }
 
     warnings: list[str] = []
-    # Retry up to 3 times if provider rejects optional thinking or built-in search parameters.
+    # Retry if provider rejects optional streaming, thinking, or built-in search parameters.
     raw_json: dict[str, Any] | None = None
-    for _ in range(4):
+    for _ in range(6):
         try:
-            _, _, body = http_request(
-                endpoint,
-                method="POST",
-                headers=headers,
-                json_body=payload,
-                timeout=llm_cfg.timeout,
-                retries=2,
-            )
-            raw_json = json.loads(body.decode("utf-8"))
+            if payload.get("stream"):
+                raw_json = _stream_chat_completion(
+                    endpoint,
+                    headers,
+                    payload,
+                    timeout=llm_cfg.timeout,
+                    progress_every=llm_cfg.progress_every,
+                )
+            else:
+                _, _, body = http_request(
+                    endpoint,
+                    method="POST",
+                    headers=headers,
+                    json_body=payload,
+                    timeout=llm_cfg.timeout,
+                    retries=2,
+                )
+                raw_json = json.loads(body.decode("utf-8"))
             break
         except HTTPErrorInfo as exc:
             if exc.status != 400:
                 raise
             err_text = exc.body_preview
+            if "stream_options" in payload and _should_retry_without_field(err_text, "stream_options"):
+                payload.pop("stream_options", None)
+                warnings.append("Endpoint rejected stream_options; retried without it.")
+                continue
+            if payload.get("stream") and _should_retry_without_field(err_text, "stream"):
+                payload["stream"] = False
+                payload.pop("stream_options", None)
+                warnings.append("Endpoint rejected streaming; retried without stream.")
+                continue
             if builtin_applied and "tools" in payload and _should_retry_without_field(err_text, "tool"):
                 payload.pop("tools", None)
                 builtin_applied = False

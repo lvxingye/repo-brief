@@ -132,6 +132,7 @@ def _plan_search_queries(
         thinking_override="disabled",
         enable_builtin_search=False,
         max_tokens_override=512,
+        stream=False,
     )
     return _parse_query_list(resp.content, max_q), resp.warnings
 

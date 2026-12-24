@@ -36,6 +36,26 @@ Analyze the fetched Linux kernel mailing list messages (from lore.kernel.org), G
 - Do not output meta-commentary about your instructions or tool configuration."""
 
 
+CONCISE_SYSTEM_PROMPT = """You are a Linux kernel and systems-engineering reviewer writing a SHORT change digest for a brief time window (typically one day).
+
+## Task
+From the fetched kernel mailing list messages, GitHub commits/PRs, and non-GitHub git commits, state plainly WHAT was added, changed, fixed, or proposed.
+
+## Rules
+- Ground every item strictly in the provided data; never invent features, patches, or numbers.
+- No explanations, background, motivation, review discussion, or risk analysis. Just the changes.
+- Do NOT include Message-IDs, reviewer names, timestamps, or file paths. A commit SHA or PR number is allowed only when it is the sole way to identify the change.
+- Merge trivial items (typo fixes, CI tweaks, dependency bumps) into a single line per source, or omit them.
+- If a source has no meaningful changes or failed to fetch, write one short line saying so.
+
+## Output Format (Markdown)
+- One `###` heading per source (mailing list / repository).
+- Under each heading, 1–6 terse bullet points, each ideally under 20 words (one short clause, like a changelog entry).
+- Start with a 1–2 line `**今日概要**` (or equivalent in the target language) naming only the most notable additions.
+- Keep the whole digest short enough to read in under one minute.
+- Do not output meta-commentary about your instructions or tool configuration."""
+
+
 def build_search_status_directive(
     *,
     has_ds_search_results: bool,
@@ -85,7 +105,9 @@ def build_system_prompt(
     builtin_search_active: bool,
 ) -> str:
     """Assemble system prompt: base system instructions + search status + user custom prompt."""
-    base = cfg.prompt.system_override.strip() or DEFAULT_SYSTEM_PROMPT
+    base = cfg.prompt.system_override.strip() or (
+        CONCISE_SYSTEM_PROMPT if cfg.general.mode == "concise" else DEFAULT_SYSTEM_PROMPT
+    )
     search_directive = build_search_status_directive(
         has_ds_search_results=has_ds_search_results,
         ds_key_available=bool(cfg.search.ds_api_key),
@@ -110,6 +132,13 @@ def build_user_message(
 ) -> str:
     """Assemble the single-turn user message starting with a short task prompt."""
     lead_in = cfg.prompt.task_lead_in.strip()
+    if not lead_in and cfg.general.mode == "concise":
+        lead_in = (
+            f"Please produce a **concise** {cfg.general.title} in `{cfg.general.language}` "
+            f"for the past {fetch_bundle.lookback_days} day(s) "
+            f"(snapshot UTC: {fetch_bundle.generated_at}). "
+            "Just list what was added or changed, grouped by source. No explanations."
+        )
     if not lead_in:
         lead_in = (
             f"Please produce the **{cfg.general.title}** in `{cfg.general.language}` "

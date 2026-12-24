@@ -228,8 +228,13 @@ def ensure_issue_exists(
     *,
     api_base: str = "https://api.github.com",
     timeout: int = 30,
+    issue_title: str = "Repo Brief Archive",
 ) -> int:
-    """Verify the target issue exists; auto-create Issue #1 if missing."""
+    """Verify the target issue exists; auto-create it if missing.
+
+    Note: GitHub assigns the next free number to new issues, so the created issue may
+    differ from ``issue_number`` if other issues/PRs already consumed that number.
+    """
     headers = _gh_headers(token)
     issue_url = f"{api_base.rstrip('/')}/repos/{repo}/issues/{issue_number}"
     try:
@@ -237,10 +242,10 @@ def ensure_issue_exists(
         data = json.loads(body.decode("utf-8"))
         return int(data.get("number", issue_number))
     except HTTPErrorInfo as exc:
-        if exc.status == 404 and issue_number == 1:
+        if exc.status == 404:
             create_url = f"{api_base.rstrip('/')}/repos/{repo}/issues"
             payload = {
-                "title": "Repo Brief Archive",
+                "title": issue_title,
                 "body": (
                     "Automated review briefs and `.md` / `.html` source file attachments "
                     "are posted as dated comments in this thread."
@@ -343,8 +348,57 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--artifact-url", default="", help="Optional GitHub Actions artifact URL.")
     parser.add_argument("--tz-offset-hours", type=int, default=8, help="Display timezone offset (default: +8).")
     parser.add_argument("--api-base", default="https://api.github.com", help="GitHub REST API base URL.")
+    parser.add_argument("--issue-title", default="Repo Brief Archive", help="Title used if the issue must be created.")
+    parser.add_argument("--mode-label", default="", help="Label appended to titles, e.g. 每日精简 / 每周详细.")
+    parser.add_argument(
+        "--notify-file",
+        default="",
+        help="Write a Server酱 Markdown body (issue link + .md link + full brief) to this path.",
+    )
+    parser.add_argument("--notify-max-bytes", type=int, default=30000, help="Max UTF-8 bytes for notify body.")
     parser.add_argument("--dry-run", action="store_true", help="Render comment locally without calling GitHub API.")
     return parser
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> tuple[str, bool]:
+    """Truncate text to at most ``max_bytes`` UTF-8 bytes without splitting characters."""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text, False
+    return raw[:max_bytes].decode("utf-8", errors="ignore").rstrip(), True
+
+
+def build_notify_body(
+    *,
+    issue_url: str,
+    md_url: str,
+    brief_md: str,
+    max_bytes: int = 30000,
+) -> str:
+    """Compose the Server酱 body: issue link, .md link, then the full brief text."""
+    head_lines = [
+        f"- Issue: {issue_url or '(未发布)'}",
+        f"- Markdown: {md_url or '(未上传)'}",
+        "",
+        "---",
+        "",
+    ]
+    head = "\n".join(head_lines)
+    budget = max(1000, max_bytes - len(head.encode("utf-8")) - 200)
+    body, truncated = _truncate_utf8(brief_md.strip(), budget)
+    if truncated:
+        body += "\n\n> 正文过长已截断，完整内容请查看上方 Issue 或 Markdown 链接。"
+    return head + body + "\n"
+
+
+def _write_outputs(values: dict[str, str]) -> None:
+    """Append single-line key=value pairs to $GITHUB_OUTPUT when running in Actions."""
+    gh_out = os.environ.get("GITHUB_OUTPUT", "")
+    if not gh_out:
+        return
+    with open(gh_out, "a", encoding="utf-8") as fh:
+        for key, val in values.items():
+            fh.write(f"{key}={' '.join(str(val).splitlines()).strip()}\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -375,6 +429,11 @@ def main(argv: list[str] | None = None) -> int:
     html_asset_name = f"brief-{date_local}-{run_id}.html"
 
     title = str((meta.get("config_summary") or {}).get("title") or "Repo Brief").strip()
+    if args.mode_label.strip():
+        title = f"{title}（{args.mode_label.strip()}）"
+    notify_title = f"{date_local} 仓库更改概要"
+    if args.mode_label.strip():
+        notify_title += f"（{args.mode_label.strip()}）"
     model = str(meta.get("llm_model") or "").strip()
     search_items = int(meta.get("search_items") or 0)
     search_rounds = int(meta.get("search_rounds") or 0)
@@ -428,26 +487,62 @@ def main(argv: list[str] | None = None) -> int:
         with open(summary_path, "a", encoding="utf-8") as fh:
             fh.write(chunks[0] + "\n\n")
 
+    issue_url = ""
+    comment_url = ""
     if args.dry_run:
         print(f"[publish_issue] DRY RUN: prepared {len(chunks)} comment chunk(s) for Issue #{args.issue_number}.")
         print(header)
-        return 0
-
-    target_issue = ensure_issue_exists(
-        args.repo,
-        token,
-        args.issue_number,
-        api_base=args.api_base,
-    )
-    for idx, chunk in enumerate(chunks, start=1):
-        comment_url = post_issue_comment(
+    else:
+        target_issue = ensure_issue_exists(
             args.repo,
             token,
-            target_issue,
-            chunk,
+            args.issue_number,
             api_base=args.api_base,
+            issue_title=args.issue_title,
         )
-        print(f"[publish_issue] Posted chunk {idx}/{len(chunks)} to Issue #{target_issue}: {comment_url}", flush=True)
+        if target_issue != args.issue_number:
+            print(
+                f"[publish_issue] WARNING: Issue #{args.issue_number} did not exist; created Issue #{target_issue}.",
+                flush=True,
+            )
+        issue_url = f"https://github.com/{args.repo}/issues/{target_issue}"
+        for idx, chunk in enumerate(chunks, start=1):
+            url = post_issue_comment(
+                args.repo,
+                token,
+                target_issue,
+                chunk,
+                api_base=args.api_base,
+            )
+            if idx == 1:
+                comment_url = url
+            print(f"[publish_issue] Posted chunk {idx}/{len(chunks)} to Issue #{target_issue}: {url}", flush=True)
+
+    md_url = uploaded_urls.get(md_asset_name, "")
+    notify_file = ""
+    if args.notify_file.strip():
+        notify_path = Path(args.notify_file).expanduser().resolve()
+        notify_path.parent.mkdir(parents=True, exist_ok=True)
+        notify_path.write_text(
+            build_notify_body(
+                issue_url=comment_url or issue_url,
+                md_url=md_url,
+                brief_md=brief_md,
+                max_bytes=args.notify_max_bytes,
+            ),
+            encoding="utf-8",
+        )
+        notify_file = str(notify_path)
+
+    _write_outputs(
+        {
+            "issue_url": issue_url,
+            "comment_url": comment_url,
+            "md_url": md_url,
+            "notify_title": notify_title,
+            "notify_file": notify_file,
+        }
+    )
     return 0
 
 

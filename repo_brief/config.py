@@ -53,6 +53,7 @@ class GeneralConfig:
     language: str = "zh-CN"
     max_workers: int = 4
     http_timeout: int = 30
+    mode: str = "detailed"  # "detailed" | "concise"
 
 
 @dataclass
@@ -117,6 +118,8 @@ class LLMConfig:
     thinking: str = "medium"
     max_tokens: int | None = None
     timeout: int = 300
+    stream: bool = True
+    progress_every: int = 100
     extra_body: dict[str, Any] = field(default_factory=dict)
 
 
@@ -213,6 +216,7 @@ class Config:
             "config_path": str(self.config_path),
             "title": self.general.title,
             "lookback_days": self.general.lookback_days,
+            "mode": self.general.mode,
             "language": self.general.language,
             "cache_dir": str(self.resolve_cache_dir()),
             "lore_lists": len(self.lore.lists),
@@ -245,6 +249,8 @@ class Config:
         """Validate essential non-secret and secret settings before running."""
         if self.general.lookback_days < 0:
             raise ValueError("general.lookback_days must be >= 0")
+        if self.general.mode not in {"detailed", "concise"}:
+            raise ValueError("general.mode must be 'detailed' or 'concise'")
         if self.git.default_depth < 1:
             raise ValueError("git.default_depth must be >= 1")
         if need_llm:
@@ -266,7 +272,12 @@ class Config:
                     raise ValueError("mail.smtp_security must be 'ssl', 'starttls', or 'none'")
 
 
-def load_config(config_path: str | Path, *, lookback_days_override: int | None = None) -> Config:
+def load_config(
+    config_path: str | Path,
+    *,
+    lookback_days_override: int | None = None,
+    mode_override: str | None = None,
+) -> Config:
     """Load configuration from a TOML file and overlay environment variables."""
     path = Path(config_path).expanduser().resolve()
     if not path.is_file():
@@ -287,6 +298,7 @@ def load_config(config_path: str | Path, *, lookback_days_override: int | None =
         language=str(g_raw.get("language", GeneralConfig.language)),
         max_workers=max(1, int(g_raw.get("max_workers", GeneralConfig.max_workers))),
         http_timeout=max(5, int(g_raw.get("http_timeout", GeneralConfig.http_timeout))),
+        mode=str(mode_override or g_raw.get("mode", GeneralConfig.mode)).strip().lower(),
     )
 
     lore_raw = raw.get("lore", {})
@@ -361,6 +373,8 @@ def load_config(config_path: str | Path, *, lookback_days_override: int | None =
         thinking=llm_thinking,
         max_tokens=int(llm_raw["max_tokens"]) if llm_raw.get("max_tokens") is not None else None,
         timeout=max(30, int(llm_raw.get("timeout", LLMConfig.timeout))),
+        stream=bool(llm_raw.get("stream", True)),
+        progress_every=max(1, int(llm_raw.get("progress_every", 100))),
         extra_body=dict(llm_raw.get("extra_body", {})),
     )
 

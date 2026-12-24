@@ -3,6 +3,7 @@ config.toml
 keys
 mail.txt
 *.env
+.env
 .env.*
 
 # Runtime caches

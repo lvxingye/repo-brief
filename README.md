@@ -7,13 +7,15 @@
 - **GitHub 仓库抓取**：通过 GitHub REST API 拉取仓库简介、commit 与 PR；自动使用 `GITHUB_TOKEN` / `GH_TOKEN`，遇到 `401`/`403` 自动回退为无鉴权请求。
 - **非 GitHub 仓库抓取**：使用浅克隆（`git clone --bare --depth <N>`，默认 `20`，建议 `10–30`）获取近期 commit 记录，先尝试 `--filter=blob:none` 并在不支持时自动回退。
 - **本地缓存**：抓取完成后先落盘至 `.cache/repo-brief/<timestamp>/` 与 `latest/`（`fetched_raw.json`、`input_bundle.md`、`search_results.json`、`brief.md`、`brief.html`、`meta.json`），支持 `--from-cache` 复用。
-- **单轮 LLM 分析 + 思考量控制**：直接通过 `urllib` 调用 OpenAI 兼容接口，不依赖任何 agent 框架，无客户端 toolcall 循环，默认 `LLM_THINKING=medium`、默认模型 `deepseek-flash`。
+- **单轮 LLM 分析 + 思考量控制**：直接通过 `urllib` 调用 OpenAI 兼容接口，不依赖任何 agent 框架，无客户端 toolcall 循环，默认 `LLM_THINKING=medium`、默认模型 `deepseek-flash`。默认流式接收，每 100 个 token 输出一行 `received N tokens in T seconds.`（适配不支持进度条的 CI 日志）。
+- **两种总结模式**：`detailed`（详细评审，默认）与 `concise`（精简：只列出新增/变更了什么，不解释，commit/链接可省略），通过 `[general].mode` 或 `--mode` 切换。
 - **双模式搜索补充（抓取完成后 1–2 轮）**：
   - DeepSeek Search API（`POST /v1/tools/search`）：若未显式设置 `DS_API_KEY` 且 LLM 端点为 DeepSeek，自动继承 `LLM_API_KEY`；若无可用 key，则在提示词中明确告知模型禁止使用搜索。
   - 厂商内置搜索（如 DeepSeek `deepseek_web_search`）：支持服务端思考期间内嵌搜索。
-- **双模式邮件发送**：
-  - **GitHub Actions 默认**：工作流默认传入 `--no-email`，将生成的 `brief.md` / `brief.html` / 主题交由 `dawidd6/action-send-mail@v24` 发送。
-  - **内置 Python 发送（本地运行或手动开启 `use_builtin_mailer`）**：纯 Python Markdown 转 HTML，通过 SMTP（SSL / STARTTLS / none）发送 `multipart/alternative` 邮件，可选 IMAP 写入已发送文件夹；若未配置发件人或 SMTP 服务器，自动回退为 `brief@<hostname>` 并直连收件域 MX 25 端口投递（注：GitHub Actions 等环境通常封禁 25 端口，推荐配置认证 SMTP）。
+- **投递方式**：
+  - **GitHub Actions（默认）**：发布到 Issue（带日期正文 + `.md`/`.html` Release 附件），再通过 Server酱 推送微信通知。
+  - **内置 Python 邮件（本地运行）**：纯 Python Markdown 转 HTML，通过 SMTP（SSL / STARTTLS / none）发送 `multipart/alternative` 邮件，可选 IMAP 写入已发送文件夹；若未配置发件人或 SMTP 服务器，自动回退为 `brief@<hostname>` 并直连收件域 MX 25 端口投递。
+  - **Server酱微信推送（本地也可用）**：`python3 -m repo_brief.serverchan --title ... --desp-file ...`，SendKey 从环境变量或 `.env` 的 `SERVERCHAN_SENDKEY` 读取。
 - **TOML 配置 + 环境变量隔离敏感信息**：所有非敏感参数放在 `config.toml`，API key / token / 邮箱密码全部从环境变量读取。
 
 ## 快速开始
@@ -31,6 +33,9 @@ python3 main.py --config config.toml --fetch-only
 
 # 试运行（生成报告并缓存，不发邮件）
 python3 main.py --config config.toml --dry-run
+
+# 精简模式（只列出变更）
+python3 main.py --config config.toml --mode concise --lookback-days 1 --dry-run
 
 # 正式运行并发送邮件
 python3 main.py --config config.toml
@@ -51,19 +56,24 @@ python3 main.py --config config.toml
 | `MAIL_TO` | 收件人地址，多个地址用英文逗号 `,` 分隔 | Repository **Secret** | 回退 `[mail].to_addrs` |
 
 ## GitHub Actions 部署
-仓库内置 [.github/workflows/brief.yml](.github/workflows/brief.yml)，支持 `schedule` 定时与 `workflow_dispatch` 手动触发：
-- **默认发信方式**：工作流内默认给 `main.py` 传 `--no-email`，生成并缓存 `brief.md` / `brief.html` / `meta.json` 后交由 `dawidd6/action-send-mail@v24` 发信（手动触发时勾选 `use_builtin_mailer` 可切回内置 Python 发信）。
-- 在仓库 **Settings -> Secrets and variables -> Actions** 中按上表配置 **Repository secrets** 和 **Repository variables**（注意不要填到 Environment secrets 中）：
-  - Secrets: `LLM_API_KEY`, `MAIL_PASS`, `MAIL_USERNAME`, `MAIL_SMTP_HOST`, `MAIL_TO`（可选 `MAIL_FROM`, `DS_API_KEY`）
-  - Variables: `LLM_BASE_URL`, `LLM_MODEL`, `LLM_THINKING`, `MAIL_SMTP_PORT`, `MAIL_SMTP_SECURITY`
-  - `GITHUB_TOKEN` 由 GitHub Actions 自动提供。
+仓库内置两个工作流（均支持定时与 `workflow_dispatch` 手动触发）：
 
-### 免 SMTP 替代方案：自动回复到 Issue #1（`brief-issue.yml`）
-仓库同时提供 [.github/workflows/brief-issue.yml](.github/workflows/brief-issue.yml)（无需任何 `MAIL_*` Secret）：
-- 每次运行后自动把**带日期的完整 Markdown 正文**回复到 **Issue #1**（若 Issue #1 不存在会自动创建；超过单条评论长度上限时自动分片续发）。
-- 同时把当日 `.md` 和 `.html` 源文件上传到滚动 Release `brief-attachments`（附直链下载）和 Actions Artifact，方便直接下载源文件。
-- 只需在 GitHub 上 **Watch** 本仓库，即可通过 GitHub 官方 Issue 通知自动把简报邮件推到你的绑定邮箱。
-- 若只希望保留一种定时任务，可在 GitHub 仓库 **Actions** 页面将另一个 workflow（`repo-brief` 或 `repo-brief-issue`）设为 Disable。
+| 工作流 | 时间 | 模式 | 回看 | 搜索 | 发布到 |
+| --- | --- | --- | --- | --- | --- |
+| [daily-concise.yml](.github/workflows/daily-concise.yml) | 每天 08:00（UTC+8） | `concise` | 1 天 | 定时运行时关闭 | Issue **#2** |
+| [weekly-detailed.yml](.github/workflows/weekly-detailed.yml) | 每周一 09:00（UTC+8） | `detailed` | 7 天 | 开启 | Issue **#1** |
+
+每次运行流程：
+1. 生成简报（日志中每 100 token 输出一次进度）。
+2. 把**带日期的完整正文**回复到对应 Issue（不存在会自动创建；超长自动分段），并把当次 `.md` / `.html` 上传到 Release `brief-attachments`（附直链）以及 Actions Artifact。
+3. 通过 Server酱 推送微信：标题为 `YYYY-MM-DD 仓库更改概要（每日精简/每周详细）`，正文依次为 Issue 评论地址、`.md` 文件地址和本次完整正文（超过约 30KB 时截断）。
+
+在仓库 **Settings -> Secrets and variables -> Actions** 中配置 Repository 级：
+- Secrets: `LLM_API_KEY`, `SERVERCHAN_SENDKEY`（可选 `DS_API_KEY`；未设 `SERVERCHAN_SENDKEY` 时跳过微信推送）
+- Variables: `LLM_BASE_URL`, `LLM_MODEL`, `LLM_THINKING`
+- `GITHUB_TOKEN` 由 GitHub Actions 自动提供（工作流已声明 `contents: write` 与 `issues: write`）。
+
+> Server酱免费版每天 5 条：每日任务 1 条 + 每周任务 1 条，手动调试时可取消勾选 `notify` 节省额度。
 
 ## 贡献指南
 详见代码根目录 [agents.md](agents.md)。

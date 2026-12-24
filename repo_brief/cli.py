@@ -110,13 +110,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-search", action="store_true", help="Disable both DS search API and built-in search.")
     parser.add_argument("--no-email", "--dry-run", dest="no_email", action="store_true", help="Skip sending email.")
     parser.add_argument("--fetch-only", action="store_true", help="Only fetch sources and write local cache.")
+    parser.add_argument(
+        "--mode",
+        choices=["detailed", "concise"],
+        default=None,
+        help="Summary mode: detailed (full review) or concise (just list what changed).",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the repo-brief pipeline end-to-end."""
     args = build_arg_parser().parse_args(argv)
-    cfg = load_config(args.config, lookback_days_override=args.lookback_days)
+    cfg = load_config(args.config, lookback_days_override=args.lookback_days, mode_override=args.mode)
 
     if args.no_search:
         cfg.search.enable_ds_search = False
@@ -224,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         "search_rounds": search_bundle.rounds_executed,
         "search_items": len(search_bundle.items),
         "email_subject": email_subject,
+        "mode": cfg.general.mode,
         "email_sent": False,
     }
 
