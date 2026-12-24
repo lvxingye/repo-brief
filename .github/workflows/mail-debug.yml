@@ -185,7 +185,7 @@ jobs:
         if: ${{ steps.prep.outputs.use_action == 'true' }}
         uses: dawidd6/action-send-mail@v24
         with:
-          server_address: ${{ inputs.server_address || (!inputs.ignore_repo_secrets && secrets.MAIL_SMTP_HOST) || '' }}
+          server_address: ${{ inputs.server_address || (!inputs.ignore_repo_secrets) || '' }}
           server_port: ${{ steps.prep.outputs.server_port }}
           secure: ${{ steps.prep.outputs.secure }}
           require_tls: ${{ steps.prep.outputs.require_tls }}
