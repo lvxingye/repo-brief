@@ -1,0 +1,88 @@
+name: release-only-sample
+
+on:
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: "GitHub repos (comma-separated owner/name)"
+        required: false
+        type: string
+        default: "torvalds/linux,SunshineStream/Sunshine"
+      lookback_days:
+        description: "Lookback days for releases"
+        required: false
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  release-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch releases and run LLM review
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || secrets.LLM_BASE_URL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
+          LLM_THINKING: ${{ vars.LLM_THINKING || 'medium' }}
+          REPOS_INPUT: ${{ inputs.repos }}
+          LOOKBACK_DAYS: ${{ inputs.lookback_days || '1' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          repos = [r.strip() for r in os.environ["REPOS_INPUT"].split(",") if r.strip()]
+          lines = [
+              "[general]",
+              'title = "Release Review"',
+              f'lookback_days = {int(os.environ.get("LOOKBACK_DAYS", "1"))}',
+              'cache_dir = ".cache/release-only"',
+              'language = "zh-CN"',
+              'mode = "concise"',
+              "",
+              "[release]",
+              "review = true",
+              "",
+              "[search]",
+              "enable_ds_search = false",
+              "enable_builtin_search = false",
+              "",
+              "[mail]",
+              "enabled = false",
+              "",
+          ]
+          for repo in repos:
+              lines.extend([
+                  "[[github.repos]]",
+                  f'repo = "{repo}"',
+                  'interest = ["releases"]',
+                  "max_releases = 5",
+                  "",
+              ])
+          Path("/tmp/release-only.toml").write_text("\n".join(lines), encoding="utf-8")
+          PY
+          python3 main.py --config /tmp/release-only.toml --no-search --no-email
+          cat .cache/release-only/latest/brief.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release brief artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-brief-${{ github.run_id }}
+          path: .cache/release-only/latest/
+          retention-days: 7
+          if-no-files-found: ignore
