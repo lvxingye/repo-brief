@@ -3,7 +3,7 @@ name: weekly-detailed
 on:
   schedule:
     # Weekly on Monday 01:00 UTC (09:00 Asia/Shanghai)
-    - cron: "0 1 * * 1"
+    - cron: "17 0 * * 6"
   workflow_dispatch:
     inputs:
       lookback_days:
