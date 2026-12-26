@@ -3,7 +3,7 @@ name: daily-concise
 on:
   schedule:
     # Daily at 00:00 UTC (08:00 Asia/Shanghai)
-    - cron: "13 0 * * *"
+    - cron: "47 9 * * *"
   workflow_dispatch:
     inputs:
       lookback_days:
